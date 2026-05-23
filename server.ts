@@ -5,6 +5,22 @@ import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
 
+async function logAudit(action: string, entity: string, entity_id: string, before: any = null, after: any = null) {
+  try {
+    await prisma.auditLog.create({
+      data: {
+        action,
+        entity,
+        entity_id,
+        before: before ? JSON.stringify(before) : null,
+        after: after ? JSON.stringify(after) : null
+      }
+    });
+  } catch (err) {
+    console.error("Failed to write audit log:", err);
+  }
+}
+
 async function startServer() {
   const app = express();
   const PORT = 3000;
@@ -25,7 +41,43 @@ async function startServer() {
       const entity = await prisma.entity.create({
         data: { name, phone, national_id, entity_code, type }
       });
+      await logAudit("CREATE", "Entity", entity.id, null, entity);
       res.json(entity);
+    } catch (err: any) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  // Batch Create Entities
+  app.post("/api/entities/batch", async (req, res) => {
+    try {
+      const entitiesArray = req.body; // Expects an Array
+      if (!Array.isArray(entitiesArray)) {
+        return res.status(400).json({ error: "Batch data must be a JSON array" });
+      }
+
+      const createdList = [];
+      for (const item of entitiesArray) {
+        const { name, phone, national_id, entity_code, type, trust_level } = item;
+        // Verify metadata is provided
+        if (!name || !entity_code) {
+          continue; // skip malformed
+        }
+        
+        const entity = await prisma.entity.create({
+          data: {
+            name,
+            phone: phone || null,
+            national_id: national_id || null,
+            entity_code,
+            type: type || "partner",
+            trust_level: trust_level !== undefined ? Number(trust_level) : undefined
+          }
+        });
+        await logAudit("CREATE_BATCH", "Entity", entity.id, null, entity);
+        createdList.push(entity);
+      }
+      res.json({ success: true, count: createdList.length, entities: createdList });
     } catch (err: any) {
       res.status(400).json({ error: err.message });
     }
@@ -44,6 +96,7 @@ async function startServer() {
       const project = await prisma.project.create({
         data: { name, project_type, location }
       });
+      await logAudit("CREATE", "Project", project.id, null, project);
       res.json(project);
     } catch (err: any) {
       res.status(400).json({ error: err.message });
@@ -98,6 +151,7 @@ async function startServer() {
       const phase = await prisma.phase.create({
         data: { project_id, name, phase_type }
       });
+      await logAudit("CREATE", "Phase", phase.id, null, phase);
       res.json(phase);
     } catch (err: any) {
       res.status(400).json({ error: err.message });
@@ -111,6 +165,7 @@ async function startServer() {
       const unit = await prisma.unit.create({
         data: { project_id, unit_code, unit_type, base_price: Number(base_price || 0) }
       });
+      await logAudit("CREATE", "Unit", unit.id, null, unit);
       res.json(unit);
     } catch (err: any) {
       res.status(400).json({ error: err.message });
@@ -124,6 +179,7 @@ async function startServer() {
       const entityRole = await prisma.entityRole.create({
         data: { entity_id, project_id, role, context }
       });
+      await logAudit("ASSIGN_ROLE", "EntityRole", entityRole.id, null, entityRole);
       res.json(entityRole);
     } catch (err: any) {
       res.status(400).json({ error: err.message });
@@ -225,6 +281,7 @@ async function startServer() {
         return journalEntry;
       });
 
+      await logAudit("POST_TRANSACTION", "JournalEntry", result.id, null, result);
       res.status(201).json({ message: "Transaction recorded successfully", journalEntry: result });
     } catch (err: any) {
       console.error(err);
@@ -247,6 +304,79 @@ async function startServer() {
        orderBy: { createdAt: 'desc' }
     });
     res.json(journals);
+  });
+
+  // Get all Audit Logs
+  app.get("/api/audit-logs", async (req, res) => {
+    try {
+      const logs = await prisma.auditLog.findMany({
+        orderBy: { timestamp: "desc" },
+        take: 200 // return latest 200 logs
+      });
+      res.json(logs);
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Ledger Verification & Tamper Evidence Report
+  app.get("/api/audit/verify", async (req, res) => {
+    try {
+      const issues: string[] = [];
+      
+      // 1. Check Global double-entry constraint (Sum of all entries must be exactly 0)
+      const globalSumResult = await prisma.bookEntry.aggregate({
+        _sum: { amount: true }
+      });
+      const globalSumDecimal = Number(globalSumResult._sum.amount || 0);
+      if (Math.abs(globalSumDecimal) > 0.001) {
+        issues.push(`Global Ledger imbalance detected: sum of all ledger lines is ${globalSumDecimal} (must be exactly 0).`);
+      }
+
+      // 2. Check individual Journal integrity
+      const journalEntries = await prisma.journalEntry.findMany({
+        include: { entries: true }
+      });
+      let unbalancedJournalsCount = 0;
+      for (const j of journalEntries) {
+        const jSum = j.entries.reduce((sum, e) => sum + Number(e.amount), 0);
+        if (Math.abs(jSum) > 0.001) {
+          unbalancedJournalsCount++;
+          issues.push(`Unbalanced double-entry: Journal [ID: ${j.id.slice(0, 8)}] ("${j.context_type || 'Unspecified'}") has debits/credits imbalance of ${jSum.toFixed(2)}.`);
+        }
+      }
+
+      // 3. Book cached balance verification vs transaction ledger lines
+      const books = await prisma.book.findMany({
+        include: { entries: true }
+      });
+      let bookMismatchCount = 0;
+      for (const b of books) {
+        const expectedSum = b.entries.reduce((sum, e) => sum + Number(e.amount), 0);
+        const actualBalance = Number(b.balance);
+        if (Math.abs(expectedSum - actualBalance) > 0.001) {
+          bookMismatchCount++;
+          issues.push(`Cached mismatch on Book '${b.name}': Cached balance (${actualBalance}) differs from sum of lines (${expectedSum.toFixed(2)}).`);
+        }
+      }
+
+      const pristine = issues.length === 0;
+      
+      res.json({
+        verifiedAt: new Date().toISOString(),
+        balanced: pristine,
+        issues,
+        metrics: {
+          totalJournalEntries: journalEntries.length,
+          unbalancedJournalsCount,
+          totalBooksCount: books.length,
+          totalBooksMismatch: bookMismatchCount,
+          globalSum: globalSumDecimal
+        }
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
   });
 
   // ==========================================

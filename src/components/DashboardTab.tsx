@@ -84,12 +84,12 @@ export function DashboardTab() {
         <StatCard title="Active Projects" value={metrics.projectCount?.toString() || '0'} />
         <StatCard 
            title="Total Liabilities" 
-           value={`$${(metrics.totalLiabilities || 0).toLocaleString(undefined, {minimumFractionDigits: 2})}`}
+           value={`${(metrics.totalLiabilities || 0).toLocaleString(undefined, {minimumFractionDigits: 2})} EGP`}
            trend={metrics.trends?.Liability}
         />
         <StatCard 
            title="Total System Assets" 
-           value={`$${(metrics.totalSystemAssets || 0).toLocaleString(undefined, {minimumFractionDigits: 2})}`} 
+           value={`${(metrics.totalSystemAssets || 0).toLocaleString(undefined, {minimumFractionDigits: 2})} EGP`} 
            highlight 
            trend={metrics.trends?.Asset}
            trendValue={metrics.trends?.AssetPct}
@@ -106,11 +106,11 @@ export function DashboardTab() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
              <div className="p-4 bg-slate-50 rounded-lg border border-slate-100">
                 <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Total Expected Portfolio Value</p>
-                <p className="text-2xl font-bold font-mono text-slate-900">${(metrics.projectSummary?.totalValue || 0).toLocaleString()}</p>
+                <p className="text-2xl font-bold font-mono text-slate-900">{(metrics.projectSummary?.totalValue || 0).toLocaleString()} EGP</p>
              </div>
              <div className="p-4 bg-slate-50 rounded-lg border border-slate-100">
                 <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Realized Project Expenses</p>
-                <p className="text-2xl font-bold font-mono text-red-600">${(metrics.projectSummary?.totalExpenses || 0).toLocaleString()}</p>
+                <p className="text-2xl font-bold font-mono text-red-600">{(metrics.projectSummary?.totalExpenses || 0).toLocaleString()} EGP</p>
              </div>
              <div className="p-4 bg-indigo-50 rounded-lg border border-indigo-100 flex flex-col justify-center">
                 <div className="flex justify-between text-sm font-semibold text-indigo-900 mb-2">
@@ -140,7 +140,7 @@ export function DashboardTab() {
                            <Cell key={`cell-${index}`} fill={entry.fill} />
                         ))}
                      </Pie>
-                     <Tooltip formatter={(value: number) => `$${value.toLocaleString()}`} />
+                     <Tooltip formatter={(value: number) => `${value.toLocaleString()} EGP`} />
                   </PieChart>
                </ResponsiveContainer>
             </div>
@@ -180,8 +180,8 @@ export function DashboardTab() {
                      <BarChart data={metrics.chartData || []}>
                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
                         <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: '#64748B'}} />
-                        <YAxis axisLine={false} tickLine={false} tick={{fill: '#64748B'}} tickFormatter={(value) => `$${value}`} />
-                        <Tooltip formatter={(value: number) => `$${value.toLocaleString()}`} cursor={{fill: '#F1F5F9'}} />
+                        <YAxis axisLine={false} tickLine={false} tick={{fill: '#64748B'}} tickFormatter={(value) => `${value} EGP`} />
+                        <Tooltip formatter={(value: number) => `${value.toLocaleString()} EGP`} cursor={{fill: '#F1F5F9'}} />
                         <Bar dataKey="value" radius={[4, 4, 0, 0]}>
                            {metrics.chartData?.map((entry: any, index: number) => (
                               <Cell key={`cell-${index}`} fill={entry.fill} />
@@ -192,8 +192,8 @@ export function DashboardTab() {
                      <BarChart data={metrics.projectChartData || []}>
                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
                         <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: '#64748B'}} />
-                        <YAxis axisLine={false} tickLine={false} tick={{fill: '#64748B'}} tickFormatter={(value) => `$${value}`} />
-                        <Tooltip formatter={(value: number) => `$${value.toLocaleString()}`} cursor={{fill: '#F1F5F9'}} />
+                        <YAxis axisLine={false} tickLine={false} tick={{fill: '#64748B'}} tickFormatter={(value) => `${value} EGP`} />
+                        <Tooltip formatter={(value: number) => `${value.toLocaleString()} EGP`} cursor={{fill: '#F1F5F9'}} />
                         <Bar dataKey="Revenue" fill="#3b82f6" radius={[4, 4, 0, 0]} />
                         <Bar dataKey="Expense" fill="#f59e0b" radius={[4, 4, 0, 0]} />
                      </BarChart>
