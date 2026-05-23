@@ -1,0 +1,164 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite" // Using SQLite for AI Studio, but design is PostgreSQL compatible
+  url      = "file:./dev.db"
+}
+
+// 1. ENTITY CORE (Unified People System)
+model Entity {
+  id           String   @id @default(uuid())
+  name         String
+  phone        String?
+  national_id  String?
+  entity_code  String   @unique
+  type         String   // dynamic (partner, contractor, supplier, customer, etc)
+  status       String   @default("active")
+  trust_level  Int      @default(0)
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  bookEntries   BookEntry[]
+  roles         EntityRole[]
+}
+
+// 2. CONTEXT ROLE ENGINE
+model EntityRole {
+  id        String @id @default(uuid())
+  entity_id String
+  entity    Entity @relation(fields: [entity_id], references: [id])
+  
+  project_id String?
+  project    Project? @relation(fields: [project_id], references: [id])
+
+  role      String // contractor, partner, supplier, hybrid, etc.
+  context   String // phase-based or project-based scope
+
+  createdAt DateTime @default(now())
+}
+
+// 3. PROJECT ENGINE
+model Project {
+  id           String   @id @default(uuid())
+  name         String
+  project_type String   // full_dev, finishing_only, JV, etc
+  status       String   @default("active")
+  location     String?
+
+  createdAt    DateTime @default(now())
+
+  phases        Phase[]
+  bookEntries   BookEntry[]
+  roles         EntityRole[]
+  units         Unit[]
+}
+
+// 4. PHASE ENGINE (Cost Centers)
+model Phase {
+  id           String   @id @default(uuid())
+  project_id   String
+  project      Project  @relation(fields: [project_id], references: [id])
+
+  name         String
+  phase_type   String
+  is_closed    Boolean  @default(false)
+  start_date   DateTime?
+  end_date     DateTime?
+
+  createdAt    DateTime @default(now())
+  bookEntries   BookEntry[]
+}
+
+// 5. REAL ESTATE UNITS (Financial Objects)
+model Unit {
+  id              String   @id @default(uuid())
+  project_id      String
+  project         Project  @relation(fields: [project_id], references: [id])
+
+  unit_code       String
+  unit_type       String   // apartment, shop, garage, land, etc
+  finishing_level String?
+  status          String   @default("available") // available, reserved, sold
+
+  base_price      Decimal  @default(0)
+  sale_price      Decimal?
+
+  createdAt       DateTime @default(now())
+  bookEntries     BookEntry[]
+}
+
+// 6. ADVANCED LEDGER ENGINE (CORE FINANCIAL BRAIN)
+model Book {
+  id      String @id @default(uuid())
+  name    String @unique
+  type    String // Asset, Liability, Equity, Revenue, Expense
+  balance Decimal @default(0)
+
+  entries BookEntry[]
+}
+
+model JournalEntry {
+  id           String   @id @default(uuid())
+  note         String?
+  context_type String   // invoice, payment, sale, material, equity, etc
+  description  String?
+  
+  reference_type String?
+  reference_id   String?
+  is_reversed    Boolean  @default(false)
+  reversal_of    String?
+  
+  created_by   String?
+  createdAt    DateTime @default(now())
+
+  entries      BookEntry[]
+}
+
+model BookEntry {
+  id               String   @id @default(uuid())
+  journal_entry_id String
+  journal_entry    JournalEntry @relation(fields: [journal_entry_id], references: [id])
+
+  book_id          String
+  book             Book     @relation(fields: [book_id], references: [id])
+
+  entity_id        String?
+  entity           Entity?  @relation(fields: [entity_id], references: [id])
+
+  project_id       String?
+  project          Project? @relation(fields: [project_id], references: [id])
+
+  phase_id         String?
+  phase            Phase?   @relation(fields: [phase_id], references: [id])
+
+  unit_id          String?
+  unit             Unit?    @relation(fields: [unit_id], references: [id])
+
+  amount           Decimal  // Positive = Debit, Negative = Credit
+  
+  createdAt        DateTime @default(now())
+}
+
+// 7. IDEMPOTENCY ENGINE
+model IdempotencyKey {
+  key       String   @id
+  createdAt DateTime @default(now())
+}
+
+// 8. AUDIT SYSTEM
+model AuditLog {
+  id           String   @id @default(uuid())
+  timestamp    DateTime @default(now())
+  user_id      String?
+  action       String
+  entity       String   // e.g., "LedgerEntry", "Project"
+  entity_id    String
+  before       String?  // JSON stringified
+  after        String?  // JSON stringified
+}
